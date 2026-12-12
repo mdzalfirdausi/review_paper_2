@@ -268,7 +268,8 @@ def compact_citations(df, data):
         positive=valid[count].gt(0)
         ax.scatter(x[positive],y[positive],s=8,color=color,alpha=.5,edgecolors='none')
         academic=valid.nlargest(10,'Scopus_citations'); external=valid.nlargest(10,count)
-        xmax=max(1,float(x.max())); ymax=max(.5,float(y.max()))
+        xmax = max(1, float(x.max()))
+        ymax = max(float(np.log10(1 + 100)), float(y.max()))
         ax.set_xlim(-.06,xmax*1.08+.1); ax.set_ylim(-.04,ymax*1.18+.06)
         points=[]; records=[]
         for frame, prefix, marker, col in [(academic,'A','o',BLUE),(external,'E','*',color)]:
@@ -282,10 +283,14 @@ def compact_citations(df, data):
         pd.DataFrame(records).to_csv(data/f'{name.lower()}_scatter_key.csv',index=False,encoding='utf-8-sig')
         for axis, maximum, setter in [('x',valid.Scopus_citations.max(),ax.set_xticks),('y',valid[count].max(),ax.set_yticks)]:
             ticks=[0,1]+[10**k for k in range(1, int(np.ceil(np.log10(max(maximum,1))))+1)]
-            ticks=[v for v in ticks if v <= max(maximum,1)*1.3]
+            ticks = [v for v in ticks if v <= max(maximum, 1) * 1.3]
+            if axis == "y":
+                ticks = sorted(set(ticks) | {100})
             setter(np.log10(1+np.array(ticks)),[f'{v:,}' for v in ticks])
-        ax.set_xlabel('Scopus citations (log1p scale)');ax.set_ylabel(name+' citations (log1p scale)')
-        ax.set_title(name+' versus academic attention',loc='left')
+        ax.set_xlabel("Scopus citations (log(1 + x) scale)")
+        ax.set_ylabel(f"{name} citations (log(1 + x) scale)")
+        panel = "(a)" if name == "Patent" else "(b)"
+        ax.set_title(f"{panel} {name} versus academic attention", loc="left")
         tidy(ax,grid='both');mark_points(ax,points)
     fig.text(.5,.97,'A1–A10: most academically cited    •    E1–E10: most externally cited',ha='center',va='top',fontsize=7)
     return fig

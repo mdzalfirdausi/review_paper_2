@@ -84,7 +84,7 @@ def draw_ribbon(ax, x0, x1, y0, y1, thickness, color):
 
 def draw_flows(
     ax, matrix, source_x, source_y, target_x, target_y,
-    block_width, scale, colors, color_axis
+    block_width, scale, colors, color_axis, labeled_ribbons
 ):
     source_bottom = source_y - matrix.sum(axis=1) * scale / 2
     target_bottom = target_y - matrix.sum(axis=0) * scale / 2
@@ -110,17 +110,42 @@ def draw_flows(
                 thickness,
                 color,
             )
+            if (color_axis, i, j) in labeled_ribbons:
+                x0 = source_x[i] + block_width / 2
+                x1 = target_x[j] - block_width / 2
+                y0 = source_bottom[i] + source_used[i]
+                y1 = target_bottom[j] + target_used[j]
+
+                t = 0.38 if color_axis == "target" else 0.60
+                u = 1 - t
+                bend = 0.48 * (x1 - x0)
+                x = (
+                    u**3 * x0
+                    + 3 * u**2 * t * (x0 + bend)
+                    + 3 * u * t**2 * (x1 - bend)
+                    + t**3 * x1
+                )
+                y = y0 + (3 * t**2 - 2 * t**3) * (y1 - y0) + thickness / 2
+
+                ax.text(
+                    x, y, str(count),
+                    ha="center", va="center", fontsize=9, zorder=5,
+                    bbox=dict(facecolor="white", edgecolor="none", pad=0.3),
+                )            
             source_used[i] += thickness
             target_used[j] += thickness
 
 
 def draw_blocks(ax, xs, ys, prefix, colors, width, height):
-    for i, (x, y, color) in enumerate(zip(xs, ys, colors), start=1):
+    heights = np.broadcast_to(height, (len(ys),))
+    for i, (x, y, color, block_h) in enumerate(
+        zip(xs, ys, colors, heights), start=1
+    ):
         ax.add_patch(
             Rectangle(
-                (x - width / 2, y - height / 2),
+                (x - width / 2, y - block_h / 2),
                 width,
-                height,
+                block_h,
                 facecolor=color,
                 edgecolor="white",
                 linewidth=1.1,
@@ -209,12 +234,26 @@ def main():
     ax.set_ylim(0.025, 0.975)
     ax.axis("off")
 
+    ranked_ribbons = sorted(
+        (
+            (int(matrix[i, j]), side, i, j)
+            for side, matrix in (("target", patent.T), ("source", policy))
+            for i, j in zip(*np.nonzero(matrix))
+        ),
+        key=lambda entry: entry[0],
+        reverse=True,
+    )
+    labeled_ribbons = {
+        (side, i, j) for _, side, i, j in ranked_ribbons[:8]
+    }
+
     # Lens -> Scopus
     draw_flows(
         ax, patent.T,
         x_lens, y_lens, x_scopus, y_scopus,
         block_width, scale,
         scopus_colors, color_axis="target",
+        labeled_ribbons=labeled_ribbons,
     )
 
     # Scopus -> Overton
@@ -223,6 +262,7 @@ def main():
         x_scopus, y_scopus, x_overton, y_overton,
         block_width, scale,
         scopus_colors, color_axis="source",
+        labeled_ribbons=labeled_ribbons,
     )
 
     draw_blocks(
@@ -233,9 +273,13 @@ def main():
         ax, x_scopus, y_scopus, "S",
         scopus_colors, block_width, block_height,
     )
+    # Assigned publication counts for O1–O9 from Table 12.
+    overton_counts = np.array([39, 28, 21, 97, 75, 21, 24, 20, 43])
+    overton_heights = 0.083 * overton_counts / overton_counts.max()
+
     draw_blocks(
         ax, x_overton, y_overton, "O",
-        overton_colors, block_width, block_height,
+        overton_colors, block_width, overton_heights,
     )
 
     for x, title in [
@@ -259,7 +303,7 @@ def main():
     )
     colorbar.set_ticks([0, 0.5, 1])
     colorbar.set_ticklabels(["Patent", "Equal", "Policy"])
-    colorbar.ax.tick_params(labelsize=9, length=0)
+    colorbar.ax.tick_params(labelsize=13, length=0)
     colorbar.outline.set_visible(False)
 
     fig.text(
@@ -267,8 +311,8 @@ def main():
         "Scopus position and colour reflect policy overlap / "
         "(patent overlap + policy overlap).\n"
         "Ribbon thickness represents publication overlap; "
-        "blocks have equal sizes.",
-        ha="center", fontsize=8.5, color="#52606D",
+        "Overton block heights represent assigned publication counts.",
+        ha="center", fontsize=11, color="#52606D",
     )
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
